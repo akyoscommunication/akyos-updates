@@ -3,6 +3,7 @@
 namespace AkyosUpdates\Controller;
 
 use AkyosUpdates\Service\CrmApiAuthService;
+use AkyosUpdates\Service\DiagnosticGuard;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -10,22 +11,14 @@ use WP_REST_Response;
 /**
  * Diagnostic en lecture seule pour MAW (fiche projet, MCP) : fin des logs, lecture d'un fichier, requête SELECT.
  *
- * Même authentification que l'API CRM (clé du site). Jamais d'écriture ; les fichiers de secrets ne sont
- * jamais lus et les colonnes sensibles des requêtes sont masquées.
+ * Même authentification que l'API CRM (clé du site). Jamais d'écriture ; ce qui est refusé ou masqué est
+ * décidé par {@see DiagnosticGuard}.
  */
 final class DiagnosticController
 {
     private const MAX_LINES = 500;
     private const MAX_BYTES = 65536;
     private const MAX_ROWS = 200;
-    private const MASK = '•••';
-
-    /** Fichiers porteurs de secrets : jamais lus. */
-    private const DENIED_FILES = ['wp-config.php', '.env', 'auth.json', '.htpasswd', 'id_rsa', 'id_ed25519', 'id_ecdsa'];
-    private const DENIED_PATTERN = '/(^\.env|\.(pem|key|p12|pfx|sql|sql\.gz)$)/i';
-
-    /** Colonnes ou options dont la valeur est masquée dans les résultats de requête. */
-    private const SENSITIVE_NAME = '/pass|secret|token|salt|api[_-]?key|private|license|activation_key/i';
 
     public function register(): void
     {
@@ -77,8 +70,7 @@ final class DiagnosticController
         if (false === $path || !str_starts_with($path, $root . '/') || !is_file($path)) {
             return new WP_Error('akyos_updates_not_found', 'Fichier introuvable dans le site.', ['status' => 404]);
         }
-        $name = basename($path);
-        if (in_array($name, self::DENIED_FILES, true) || preg_match(self::DENIED_PATTERN, $name)) {
+        if (DiagnosticGuard::fileRefused($this->relative($path))) {
             return new WP_Error('akyos_updates_forbidden', 'Fichier de secrets : lecture refusée.', ['status' => 403]);
         }
 
@@ -95,10 +87,9 @@ final class DiagnosticController
     public function query(WP_REST_Request $request): WP_REST_Response|WP_Error
     {
         $sql = rtrim(trim((string) $request->get_param('sql')), ';');
-        if (!preg_match('/^(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN)\s/i', $sql)
-            || str_contains($sql, ';')
-            || preg_match('/\b(INTO\s+(OUT|DUMP)FILE|LOAD_FILE|SLEEP|BENCHMARK|GET_LOCK)\b/i', $sql)) {
-            return new WP_Error('akyos_updates_forbidden', 'Requête refusée : une seule instruction SELECT, SHOW, DESCRIBE ou EXPLAIN.', ['status' => 400]);
+        $refusal = DiagnosticGuard::sqlRefusal($sql);
+        if (null !== $refusal) {
+            return new WP_Error('akyos_updates_forbidden', $refusal, ['status' => 400]);
         }
         if (preg_match('/^SELECT\s/i', $sql) && !preg_match('/\bLIMIT\s+\d+/i', $sql)) {
             $sql .= ' LIMIT ' . self::MAX_ROWS;
@@ -110,27 +101,32 @@ final class DiagnosticController
             return new WP_Error('akyos_updates_query_error', $wpdb->last_error, ['status' => 400]);
         }
 
-        $rows = array_map([$this, 'maskRow'], array_slice((array) $rows, 0, self::MAX_ROWS));
+        $keyValue = DiagnosticGuard::readsKeyValueTable($sql);
+        $secrets = $this->secrets();
+        $rows = array_map(
+            static fn (array $row): array => DiagnosticGuard::maskRow($row, $keyValue, $secrets),
+            array_slice((array) $rows, 0, self::MAX_ROWS)
+        );
 
         return new WP_REST_Response(['prefix' => $wpdb->prefix, 'rows' => $rows, 'count' => count($rows)]);
     }
 
     /**
-     * @param array<string, mixed> $row
+     * Secrets du site reconnus dans une valeur, quel que soit le nom de la colonne qui la porte.
      *
-     * @return array<string, mixed>
+     * @return list<string>
      */
-    private function maskRow(array $row): array
+    private function secrets(): array
     {
-        // Ligne de wp_options : la sensibilité dépend du nom de l'option, pas de la colonne.
-        $sensitiveOption = isset($row['option_name']) && preg_match(self::SENSITIVE_NAME, (string) $row['option_name']);
-        foreach ($row as $column => $value) {
-            if (preg_match(self::SENSITIVE_NAME, (string) $column) || ($sensitiveOption && 'option_value' === $column)) {
-                $row[$column] = self::MASK;
+        $secrets = [CrmApiAuthService::getConfiguredKey()];
+        foreach (['DB_PASSWORD', 'AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT'] as $constant) {
+            if (defined($constant)) {
+                $secrets[] = (string) constant($constant);
             }
         }
 
-        return $row;
+        // Un secret trop court masquerait n'importe quelle valeur qui le contient par hasard.
+        return array_values(array_filter($secrets, static fn (string $secret): bool => strlen($secret) >= 8));
     }
 
     /** Racine du site : dossier du projet Bedrock (au-dessus de web/wp) ou de WordPress. */
