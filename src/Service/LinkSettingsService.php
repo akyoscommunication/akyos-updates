@@ -102,7 +102,12 @@ final class LinkSettingsService
         return $this->persist($settings);
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Ce qui peut sortir du site (écrans du plugin, réponses crm/*) : jamais la clé entière, seulement son aperçu.
+     * La clé elle-même ne se lit que par getApiKey(), sur demande de l'administrateur (POST /link/api-key).
+     *
+     * @return array<string, mixed>
+     */
     public function publicView(): array
     {
         $settings = $this->get();
@@ -110,7 +115,6 @@ final class LinkSettingsService
 
         return [
             'pairing_key' => (string) ($settings['pairing_key'] ?? ''),
-            'api_key' => $apiKey,
             'api_key_preview' => $this->maskKey($apiKey),
             'linked' => $this->isLinked(),
             'linked_at' => (string) ($settings['linked_at'] ?? ''),

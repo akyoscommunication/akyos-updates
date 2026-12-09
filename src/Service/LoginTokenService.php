@@ -47,6 +47,8 @@ final class LoginTokenService
 
         $payload = get_transient($this->transientKey($token));
         if (! is_array($payload)) {
+            AccessLogService::add('login-link', 'refusé (lien inconnu ou expiré)', false);
+
             return;
         }
 
@@ -60,6 +62,7 @@ final class LoginTokenService
         wp_clear_auth_cookie();
         wp_set_auth_cookie($userId, false, is_ssl());
         wp_set_current_user($userId);
+        AccessLogService::add('login-link', 'connexion du compte ' . $userId);
 
         $redirect = $this->normalizeRedirect($payload['redirect'] ?? null);
         wp_safe_redirect($redirect);
@@ -98,8 +101,9 @@ final class LoginTokenService
         return $redirect;
     }
 
+    /** Empreinte du jeton, jamais le jeton : le nom du transient se lit en base (crm/query compris). */
     private function transientKey(string $token): string
     {
-        return 'akyos_maw_login_' . $token;
+        return 'akyos_maw_login_' . hash('sha256', $token);
     }
 }

@@ -1,7 +1,7 @@
 import { LinkSettingsForm, useLinkSettings } from "../modals/LinkSettingsModal";
 
 export function LinkSettingsPanel({ addToast }) {
-	const { form, setForm, busy, save, copyText } = useLinkSettings(addToast);
+	const link = useLinkSettings(addToast);
 
 	return (
 		<section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-lg">
@@ -29,7 +29,7 @@ export function LinkSettingsPanel({ addToast }) {
 				)}
 			</div>
 
-			<LinkSettingsForm form={form} setForm={setForm} busy={busy} save={save} copyText={copyText} />
+			<LinkSettingsForm {...link} />
 		</section>
 	);
 }

@@ -253,6 +253,7 @@ final class Plugin
         add_action('rest_api_init', [$settingsController, 'register']);
 
         $loginToken->register();
+        \AkyosUpdates\Service\AccessLogService::register();
 
         // Module RGPD : front (consentement + tags), tracking WooCommerce, widget dashboard.
         (new RgpdFrontend($rgpdSettings))->register();

@@ -31,9 +31,55 @@ final class CrmApiAuthService
         return $linkService->getApiKey();
     }
 
+    /** Adresse de l'appelant. Derrière un proxy (Cloudflare…), le filtre rend l'adresse d'origine. */
+    public static function remoteIp(): string
+    {
+        return trim((string) apply_filters('akyos_updates_remote_ip', (string) ($_SERVER['REMOTE_ADDR'] ?? '')));
+    }
+
+    /**
+     * Adresses autorisées à appeler crm/* : constante AKYOS_UPDATES_MAW_IPS (liste ou « a,b »), puis filtre
+     * akyos_updates_maw_ips. Liste vide : pas de restriction.
+     *
+     * @return list<string>
+     */
+    public static function allowedIps(): array
+    {
+        $ips = defined('AKYOS_UPDATES_MAW_IPS') ? constant('AKYOS_UPDATES_MAW_IPS') : [];
+        $ips = apply_filters('akyos_updates_maw_ips', is_string($ips) ? explode(',', $ips) : (array) $ips);
+
+        return array_values(array_filter(array_map(static fn ($ip): string => trim((string) $ip), (array) $ips)));
+    }
+
+    /**
+     * ponytail: adresses exactes seulement ; plages CIDR à ajouter si MAW sort un jour par plusieurs adresses.
+     *
+     * @param list<string> $allowed
+     */
+    public static function ipAllowed(string $ip, array $allowed): bool
+    {
+        if ([] === $allowed) {
+            return true;
+        }
+        // inet_pton : « ::1 » et « 0:0:0:0:0:0:0:1 » sont la même adresse.
+        $packed = @inet_pton($ip);
+        foreach ($allowed as $candidate) {
+            if (false !== $packed && $packed === @inet_pton($candidate)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @return true|WP_Error */
     public static function validate(?WP_REST_Request $request = null): bool|WP_Error
     {
+        // Avant la clé : une adresse étrangère n'apprend rien, pas même si la clé est bonne.
+        if (!self::ipAllowed(self::remoteIp(), self::allowedIps())) {
+            return new WP_Error('akyos_updates_forbidden_ip', 'Adresse non autorisée pour l\'API CRM.', ['status' => 403]);
+        }
+
         $expected = self::getConfiguredKey();
         if ($expected === '') {
             return new WP_Error(

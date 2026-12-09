@@ -35,6 +35,18 @@ final class LinkController
                 ],
             ],
         ]);
+
+        // Clé entière : seulement sur le bouton « Afficher » ou « Copier » de l'écran Réglages.
+        register_rest_route('akyos-updates/v1', '/link/api-key', [
+            'methods' => 'POST',
+            'callback' => [$this, 'revealApiKey'],
+            'permission_callback' => [$this, 'canManage'],
+        ]);
+    }
+
+    public function revealApiKey(): WP_REST_Response|\WP_Error
+    {
+        return JsonService::wrap(fn (): array => ['api_key' => $this->link->ensureApiKey()]);
     }
 
     public function canManage(): bool

@@ -30,8 +30,8 @@ final class RgpdDashboardWidget
 
     public function render(): void
     {
-        $link = $this->link->publicView();
-        $data = $link['linked'] ? $this->fetchMaintenance((string) ($link['api_key'] ?? '')) : null;
+        $link = ['linked' => $this->link->isLinked()];
+        $data = $link['linked'] ? $this->fetchMaintenance($this->link->getApiKey()) : null;
         $remainingHours = is_array($data) && isset($data['remaining_hours']) ? (float) $data['remaining_hours'] : null;
         $remainingTime = is_array($data) && isset($data['remaining_time']) ? (string) $data['remaining_time'] : '';
 

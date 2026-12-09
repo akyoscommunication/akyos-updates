@@ -28,6 +28,8 @@ function TextField({ label, value, onChange, hint, type = "text", readOnly = fal
 export function useLinkSettings(addToast) {
 	const [form, setForm] = useState(bootstrapLink);
 	const [busy, setBusy] = useState("");
+	// Clé entière : jamais dans la page, demandée au serveur quand l'administrateur clique « Afficher » ou « Copier ».
+	const [apiKey, setApiKey] = useState("");
 	const { copyText } = useClipboardCopy(
 		(msg) => addToast?.(msg, "success"),
 		(msg) => addToast?.(msg, "error")
@@ -62,6 +64,9 @@ export function useLinkSettings(addToast) {
 			if (data?.link) {
 				setForm(data.link);
 			}
+			if (regenerateApiKey) {
+				setApiKey("");
+			}
 			if (data?.registration?.message) {
 				addToast?.(data.registration.message, data.registration.success ? "success" : "error");
 			} else if (!regenerateApiKey) {
@@ -76,10 +81,26 @@ export function useLinkSettings(addToast) {
 		}
 	};
 
-	return { form, setForm, busy, save, copyText };
+	const revealApiKey = async () => {
+		if (apiKey) {
+			return apiKey;
+		}
+		try {
+			const data = await apiFetch({ path: "/akyos-updates/v1/link/api-key", method: "POST" });
+			setApiKey(data?.api_key || "");
+			return data?.api_key || "";
+		} catch (error) {
+			notifyRestFailure("Clé API", error, addToast);
+			return "";
+		}
+	};
+
+	return { form, setForm, busy, save, copyText, apiKey, setApiKey, revealApiKey };
 }
 
-export function LinkSettingsForm({ form, setForm, busy, save, copyText }) {
+export function LinkSettingsForm({ form, setForm, busy, save, copyText, apiKey = "", setApiKey, revealApiKey }) {
+	const secondaryButton =
+		"inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-900 shadow-sm transition hover:border-[rgb(var(--au-primary-rgb)/0.3)] disabled:opacity-60";
 	return (
 		<div className="grid gap-4">
 			<TextField
@@ -94,24 +115,34 @@ export function LinkSettingsForm({ form, setForm, busy, save, copyText }) {
 					<div className="min-w-0 flex-1">
 						<TextField
 							label="Clé API du site"
-							value={form.api_key || ""}
+							value={apiKey || form.api_key_preview || ""}
 							readOnly
 							onChange={() => {}}
-							hint="À renseigner côté MAW si la liaison automatique échoue. Authentifie les appels distants."
+							hint="À renseigner côté MAW si la liaison automatique échoue. Authentifie les appels distants. Masquée tant que vous ne l'affichez pas."
 						/>
 					</div>
 					<button
 						type="button"
-						className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-900 shadow-sm transition hover:border-[rgb(var(--au-primary-rgb)/0.3)] disabled:opacity-60"
-						disabled={!form.api_key || busy !== ""}
-						onClick={() => copyText(form.api_key || "", "Clé API copiée.")}
+						className={secondaryButton}
+						disabled={!form.api_key_preview || busy !== ""}
+						onClick={() => (apiKey ? setApiKey("") : revealApiKey())}
+					>
+						{apiKey ? "Masquer" : "Afficher"}
+					</button>
+					<button
+						type="button"
+						className={secondaryButton}
+						disabled={!form.api_key_preview || busy !== ""}
+						onClick={async () => {
+							const key = await revealApiKey();
+							if (key) {
+								copyText(key, "Clé API copiée.");
+							}
+						}}
 					>
 						Copier
 					</button>
 				</div>
-				{form.api_key_preview ? (
-					<p className="m-0 text-xs text-slate-500">Aperçu : {form.api_key_preview}</p>
-				) : null}
 			</div>
 
 			{form.link_error ? (
