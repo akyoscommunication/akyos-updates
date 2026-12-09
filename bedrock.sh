@@ -147,7 +147,7 @@ b_essai() { # [racine] : vraies pages rendues par le Bedrock hors serveur web, f
 b_commit() { # [message] : commit du dépôt de travail, refusé si un fichier sensible est suivi
   cd "$R" || return 1
   git add -A . ':!web/app/uploads' ':!web/wp-content' > /dev/null 2>&1
-  s=$(git ls-files | grep -E '(^|/)auth\.json$|^\.env$|^web/\.htaccess$|^config/local\.php$|wp-defender-secrets\.php$' | tr '\n' ' ')
+  s=$(git ls-files | grep -E '(^|/)auth\.json$|(^|/)\.env$|^web/\.htaccess$|^config/local\.php$|wp-defender-secrets\.php$' | tr '\n' ' ')
   [ -z "$s" ] || { echo "ARRÊT : fichiers sensibles suivis : $s(git rm --cached, puis recommencer)"; return 1; }
   echo "racine : $(git ls-files | cut -d/ -f1 | sort -u | tr '\n' ' ')"
   echo "web/app : $(git ls-files web/app | cut -d/ -f3-4 | sort -u | tr '\n' ' ' | cut -c1-400)"
@@ -172,8 +172,12 @@ b_colis() { # marque | fin | [fichier…] : transfert vers le poste par un dossi
   else
     cp -p "$@" "$d/"
   fi
+  for f in "$d"/*; do   # la restriction se prouve sur les fichiers eux-mêmes : .htaccess répond 403 même sans elle, et nginx peut servir un fichier statique sans la lire
+    c=$(code "$U/dl-$m/$(basename "$f")")
+    [ "$c" = 403 ] || { rm -rf "$WEB"/dl-*; echo "ARRÊT : $(basename "$f") répond $c depuis le serveur au lieu de 403, la restriction par adresse n'est pas appliquée ici. Dossier de transfert supprimé."; return 1; }
+  done
   for f in "$d"/*; do echo "$U/dl-$m/$(basename "$f") sha256=$( (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f") | cut -d' ' -f1) $(wc -c < "$f" | tr -d ' ') octets"; done
-  echo "depuis le serveur : $(code "$U/dl-$m/.htaccess") (403 attendu), adresse autorisée $ip. Après le téléchargement : « br colis fin »"
+  echo "depuis le serveur : 403 sur chaque fichier, adresse autorisée $ip. Après le téléchargement : « br colis fin »"
 }
 
 b_apres() { # contrôles HTTP après un changement de dossier racine
@@ -206,6 +210,8 @@ b_remontee() { # [ecrire | fin] : le Bedrock de ~/bedrock monte dans ~/httpdocs 
     echo "Retour arrière : dossier racine $(basename "$DEST")/web ; mv $n ${n}_rate ; mv $l $n ; médias remis dans $n/wp-content/uploads"
     return
   fi
+  url   # .env et auth.json vont entrer dans httpdocs : il ne doit plus être le dossier servi
+  [ "$(code "$U/wp/wp-includes/css/dashicons.min.css?zz=$(date +%s)")" = 200 ] || { echo "ARRÊT : le site ne sert pas $(basename "$DEST")/web (/wp/wp-includes ne répond pas). Changer d'abord le dossier racine, sinon .env et auth.json seraient servis."; return 1; }
   cd "$HOME" &&
     rm "$DEST/web/app/uploads" && mv "$n/wp-content/uploads" "$DEST/web/app/uploads" &&
     ln -s "$DEST/web/app/uploads" "$n/wp-content/uploads" &&

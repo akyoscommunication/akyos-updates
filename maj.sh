@@ -6,8 +6,8 @@
 set -u
 ICI=$(cd "$(dirname "$0")" && pwd)
 SELF=$ICI/$(basename "$0")
-D=${MAJ_DIR:-$HOME/.akyos-maj}
-mkdir -p "$D"
+D=$HOME/.akyos-maj
+mkdir -p "$D" && chmod 700 "$D"   # copies d'extensions, dépôt de travail, pages lues : au seul compte du site
 UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
 # PHP : celui du site quand MAW passe par l'hébergeur (PHP_BIN), sinon le plus haut de Plesk
 PHP=${PHP:-${PHP_BIN:-$(ls -d /opt/plesk/php/*/bin/php 2>/dev/null | sort -V | tail -n 1)}}
@@ -132,7 +132,7 @@ c_piratage() {
   o=$(ws eval-file "$ICI/outils.php" piratage)
   echo "$o" | grep -v '^!' ; s=$(echo "$o" | grep -c '^!'); [ "$s" -gt 0 ] && { n=$((n + s)); echo "$o" | grep '^!' | sed 's/^!/== /'; }
   # Trois visiteurs, depuis le serveur (jamais depuis le poste : Defender bannit le faux Googlebot 5 min)
-  i=$(grep -oE "href=[\"']$U/[^\"'#?]+/[\"']" "$D/accueil.html" 2>/dev/null | sed -E "s/^href=.//; s/.\$//" | sort -u | head -n 1)
+  i=$(grep -oE "href=[\"']$U/[^\"'#?[:space:]]+/[\"']" "$D/accueil.html" 2>/dev/null | sed -E "s/^href=.//; s/.\$//" | sort -u | head -n 1)
   for p in "$U/" $i; do
     l=''
     for a in "$UA" 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'; do
@@ -148,6 +148,7 @@ c_piratage() {
 # Une extension ou un thème : copie, mise à jour, accueil, retour arrière si l'accueil casse
 un() { # $1 plugin|theme  $2 slug  $3 version de départ  [$4 archive zip à installer à la place de la mise à jour]
   [ -n "$2" ] || return 0
+  case $2 in .*|*/*) dit "ARRÊT : nom d'extension ou de thème invalide « $2 »"; return 1;; esac   # il sert à un rm -rf
   dir=$C/${1}s/$2
   if suivi_git "$dir"; then dit "DÉPÔT $1 $2 $3 : suivi par Git, à mettre à jour dans le dépôt"; return 0; fi
   if [ "$1" = theme ] && grep -qiE '^[[:space:]*]*Template:' "$dir/style.css" 2>/dev/null; then dit "LAISSÉ theme $2 : thème enfant, jamais écrasé"; return 0; fi
@@ -206,7 +207,10 @@ c_maj() {
   if accueil; then echo "ACCUEIL 200 après les mises à jour"; else dit "ARRÊT : $RAISON après les traductions"; return 1; fi
 }
 
+adresse() { case $1 in http://*|https://*) return 0;; esac; return 1; }   # tout autre argument serait lu par curl comme une option
+
 c__page() { # code, titre, adresse d'une page lue sans cache
+  adresse "$1" || return 0
   f="$D/p.$$"
   case $1 in *\?*) q='&';; *) q='?';; esac
   c=$(get -o "$f" -w '%{http_code}' "$1${q}zz=$$")
@@ -222,13 +226,16 @@ plan() { # adresses du plan du site → $D/plan.txt ; type très nombreux (plus 
   while read -r l <&3; do
     case $l in
       *.xml|*.xml\?*)
+        case $l in "http://$H/"*|"https://$H/"*) ;; *) continue;; esac   # un plan hébergé ailleurs n'est pas lu
         get -L "$l" | grep -o '<loc>[^<]*' | sed 's/<loc>//; s/&amp;/\&/g' > "$D/sub.txt"
         case $l in *page*|*post-sitemap*|*posts-post*) cat "$D/sub.txt";; *) if [ "$(wc -l < "$D/sub.txt")" -gt 300 ]; then awk 'NR % 50 == 1' "$D/sub.txt"; else cat "$D/sub.txt"; fi;; esac;;
       *) echo "$l";;
     esac
   done 3< "$D/sm.txt" > "$D/plan.tmp"
   w eval-file "$ICI/outils.php" archives >> "$D/plan.tmp"   # ce que le plan ne liste pas : archives des types de contenu, recherche, auteur
-  sort -u "$D/plan.tmp" | grep -E '^https?://' > "$D/plan.txt"
+  # seulement le site lui-même, sans espace ni guillemet : ces adresses viennent du site, elles partent en arguments de curl
+  sort -u "$D/plan.tmp" | grep -E "^https?://$H(/[^[:space:]\"'\\\\]*)?\$" > "$D/plan.txt"
+  n=$(sort -u "$D/plan.tmp" | grep -c .); m=$(grep -c . "$D/plan.txt"); [ "$n" -eq "$m" ] || echo "PLAN : $((n - m)) adresse(s) hors de $H ou mal formées, non testées"
 }
 
 c_pages() { # [avant] : garde la photo ; sans argument : teste, et compare à « avant » s'il existe
@@ -244,7 +251,7 @@ c_pages() { # [avant] : garde la photo ; sans argument : teste, et compare à «
   echo "PAGES ($e) : $(wc -l < "$D/pages-$e.txt" | tr -d ' ') adresses testées sans cache, $ko en écart"
 }
 
-c__asset() { c=$(get -o /dev/null -w '%{http_code} %{content_type}' "$1"); echo "$c $1"; }
+c__asset() { adresse "$1" || return 0; c=$(get -o /dev/null -w '%{http_code} %{content_type}' "$1"); echo "$c $1"; }
 
 c_front() { # étape 2 (wp-load, cache des pages de connexion, Delay JS) et étape 6 sans navigateur (assets, styles, langue)
   url
@@ -264,11 +271,11 @@ c_front() { # étape 2 (wp-load, cache des pages de connexion, Delay JS) et éta
     [ "$(get "$s" | grep -c 'window.onload=')" -gt 0 ] && echo "KO Delay JS : $s démarre par window.onload et Hummingbird le retient"
   done
   : > "$D/assets.txt"
-  for p in "$U/" $(grep -oE "<a [^>]*href=[\"']$U/[^\"'#?]+/[\"']" "$D/f.html" | sed -E "s/^.*href=.//; s/.\$//" | grep -v '/feed/' | sort -u | head -n 2); do
+  for p in "$U/" $(grep -oE "<a [^>]*href=[\"']$U/[^\"'#?[:space:]]+/[\"']" "$D/f.html" | sed -E "s/^.*href=.//; s/.\$//" | grep -v '/feed/' | sort -u | head -n 2); do
     get "$p" > "$D/f.html"
     css=$(grep -oiE '<link[^>]*stylesheet[^>]*>' "$D/f.html" | wc -l | tr -d ' '); vide=$(grep -oiE '<link[^>]*stylesheet[^>]*href=""' "$D/f.html" | wc -l | tr -d ' ')
     { [ "$css" -gt 0 ] && [ "$vide" -eq 0 ]; } || echo "KO styles $p : $css feuille(s) de style, $vide sans adresse"
-    grep -oE "(href|src)=[\"'][^\"']+\.(css|js)(\?[^\"']*)?[\"']" "$D/f.html" | sed -E "s/^(href|src)=.//; s/.\$//" | grep -E "^($U)?/[^/]" | sed "s#^/#$U/#" >> "$D/assets.txt"
+    grep -oE "(href|src)=[\"'][^\"'[:space:]]+\.(css|js)(\?[^\"'[:space:]]*)?[\"']" "$D/f.html" | sed -E "s/^(href|src)=.//; s/.\$//" | grep -E "^($U)?/[^/]" | sed "s#^/#$U/#" >> "$D/assets.txt"
     echo "$p" | grep -q "^$U/\$" && echo "LANGUE $(grep -oE '<html[^>]*lang="[^"]+"' "$D/f.html" | grep -oE 'lang="[^"]+"')"
   done
   # GET sans suivre les redirections : le type compte autant que le code (une 404 d'akyos-sage répond 301 puis 200 text/html)
@@ -285,7 +292,7 @@ c_traceurs() { # [base] : cherche aussi dans la base (long)
   echo "== Extensions actives qui posent un traceur ou un bandeau : $(w plugin list --status=active --field=name | grep -iE 'site-kit|matomo|monsterinsights|gtm4wp|duracelltomi|google-tag|pixelyoursite|koko-analytics|burst|independent-analytics|wp-statistics|jetpack|insert-headers|header-footer|cookiebot|complianz|axeptio|cookie-law|cookie-notice|aky-gdpr' | tr '\n' ' ')"
   [ "${1:-}" = base ] && { echo "== En base"; w eval-file "$ICI/outils.php" traceurs; }
   get "$U/" > "$D/t.html"
-  for p in "$U/" $(grep -oE "href=[\"']$U/[^\"'#?]+/[\"']" "$D/t.html" | sed -E "s/^href=.//; s/.\$//" | sort -u | head -n 1); do
+  for p in "$U/" $(grep -oE "href=[\"']$U/[^\"'#?[:space:]]+/[\"']" "$D/t.html" | sed -E "s/^href=.//; s/.\$//" | sort -u | head -n 1); do
     Hh=$(get "$p" | tr -d '\n' | sed -E 's/<link[^>]+rel=.(dns-prefetch|preconnect).[^>]*>//g')
     g() { printf '%s' "$Hh" | grep -oE "$1" | sort -u | tr '\n' ' '; }
     ids=$(g 'GTM-[A-Z0-9]{5,}|\bG-[A-Z0-9]{8,}|UA-[0-9]{4,}-[0-9]+|\bGT-[A-Z0-9]{6,}|\bAW-[0-9]{8,}')
@@ -395,6 +402,7 @@ c_fin() { # case 7 et relevés du compte rendu
 c_nouveaux() {
   [ -f "$D/ls-depart" ] || { echo "FICHIERS : pas de photo de départ (« etat » n'a pas été lancé avant la première écriture)"; return 0; }
   ls -A "$HOME" . 2>/dev/null | grep -vx '.akyos-maj' > "$D/ls-fin"
+  o=$(ls -d "$WEB"/dl-* 2>/dev/null | tr '\n' ' '); [ -n "$o" ] && echo "KO dossier de transfert encore dans la racine web : $o(« br colis fin »)"
   o=$(grep -vxFf "$D/ls-depart" "$D/ls-fin" | grep -vE '^maw-backup-.*\.sql$' | tr '\n' ' ')
   [ -n "$o" ] && echo "FICHIERS apparus depuis le départ (home et racine du site), à supprimer s'ils viennent de l'intervention : $o" || echo "FICHIERS : rien de nouveau dans le home ni à la racine du site"
 }

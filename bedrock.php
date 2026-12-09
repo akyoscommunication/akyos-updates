@@ -104,7 +104,7 @@ services:
   app:
     build: .
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     volumes:
       - .:/app
       - caddy_data:/data
@@ -143,7 +143,7 @@ services:
   phpmyadmin:
     image: phpmyadmin:5
     ports:
-      - "8081:80"
+      - "127.0.0.1:8081:80"
     environment:
       PMA_HOST: db
       PMA_USER: root
