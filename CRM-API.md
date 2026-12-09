@@ -133,8 +133,10 @@ Le lien utilise l’URL de connexion réelle (Defender Mask Login si actif). Con
 Utilisés par le diagnostic de la fiche projet MAW (et son MCP). Jamais d’écriture.
 
 - `GET /crm/logs?lines=100` — fin de `debug.log` / `error_log` (500 lignes max).
-- `GET /crm/file?path=web/app/themes/…` — fichier relatif à la racine du site (Bedrock ou WordPress), 64 Ko max. Refusés (403) : tout nom commençant par `wp-config`, `.env*`, le dossier `.git`, `config/local.php`, `auth.json`, `wp-defender-secrets.php`, clés et certificats, exports SQL, archives et copies (`.zip`, `.gz`, `.bak`, `.old`…).
+- `GET /crm/file?path=web/app/themes/…` — fichier relatif à la racine du site (Bedrock ou WordPress), 64 Ko max. Refusés (403) : tout nom commençant par `wp-config`, `.env*`, le dossier `.git`, `config/local.php`, `auth.json`, `wp-defender-secrets.php`, clés et certificats, exports SQL, archives et copies (`.zip`, `.gz`, `.bak`, `.old`…) et, depuis la 1.5.1, les journaux (`*.log`, `*.log.1`, et ceux sans extension : `error_log`, `access_log`, leurs rotations) : ils se lisent par `crm/logs`, par leur fin seulement.
 - `POST /crm/query` `{"sql":"SELECT …"}` — une seule instruction SELECT / SHOW / DESCRIBE / EXPLAIN, `LIMIT 200` ajouté. Refusés (400) : les commentaires SQL, tout `INTO`, et les requêtes qui nomment `user_pass`, `user_activation_key`, `session_tokens` ou `akyos_updates_link`. Masqués (`•••`) : colonnes, options et métas sensibles (pass, token, secret, licence…), empreintes de mot de passe et secrets du site où qu'ils sortent. Une ligne de `wp_options` ou `wp_usermeta` lue sans `option_name` / `meta_key` est masquée d'après sa valeur : **sélectionner aussi le nom** pour lire une option ordinaire.
+  - **Tables sensibles (1.5.1)** : dès que la requête touche une table d'utilisateurs, de métas d'utilisateur ou de réseau, ou d'options (`*users`, `*usermeta`, `*options`, `*sitemeta`, quel que soit le préfixe), seule une forme simple passe. Refusés (400) : `UNION`, sous-requête, `HAVING` ; toute fonction autre que `COUNT`, `SUM`, `MIN`, `MAX`, `LENGTH`, `CHAR_LENGTH`, `NOW` (donc `SUBSTRING`, `HEX`, `CONCAT`, `CAST`…) ; une colonne rendue avec un alias ou une expression ; `option_value` / `meta_value` sans `option_name` / `meta_key` dans les colonnes (ou `SELECT *`) ; `option_value` / `meta_value` dans un `WHERE`, un `ORDER BY`, un `GROUP BY` ou une fonction (seul `LENGTH()` est permis) ; un tri par numéro de colonne ; deux tables d'options ou de métas dans la même requête. Le message d'erreur dit laquelle de ces règles a joué.
+  - Passent toujours : `SELECT option_name, option_value FROM wp_options WHERE option_name IN (…)`, `SELECT * FROM wp_options WHERE option_name LIKE '…'`, `SELECT option_name, LENGTH(option_value) FROM wp_options ORDER BY LENGTH(option_value) DESC`, `SELECT COUNT(*) FROM wp_users`, `SELECT u.user_login, m.meta_key, m.meta_value FROM wp_users u JOIN wp_usermeta m ON … WHERE m.meta_key = '…'`. Les autres tables (articles, `wp_postmeta`, tables d'extensions) gardent le régime libre.
 
 ### Mise à jour pilotée (1.4.1)
 
@@ -240,6 +242,6 @@ wp akyos-updates link <clé-de-liaison> --maw-url=https://maw.akyos.com
 |------|------|--------|
 | `akyos_updates_unauthorized` | 401 | Clé absente ou invalide |
 | `akyos_updates_forbidden_ip` | 403 | Adresse hors de `AKYOS_UPDATES_MAW_IPS` |
-| `akyos_updates_forbidden` | 400 / 403 | Diagnostic : requête refusée (commentaire SQL, `INTO`, colonne ou option secrète) ou fichier de secrets |
+| `akyos_updates_forbidden` | 400 / 403 | Diagnostic : requête refusée (commentaire SQL, `INTO`, colonne ou option secrète, forme non permise sur une table sensible) ou fichier de secrets ou journal |
 | `akyos_updates_rate_limited` | 429 | Trop d’appels récents |
 | `akyos_updates_no_report` | 404 | GET sans rapport stocké |
