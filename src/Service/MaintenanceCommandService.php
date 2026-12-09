@@ -22,6 +22,11 @@ final class MaintenanceCommandService
     /** Doublons de la stack WPMU (skill wp-maj, étape 0) : seules extensions supprimables. */
     private const REDUNDANT_PLUGINS = ['autoptimize', 'imsanity', 'webp-converter-for-media', 'wordfence', 'really-simple-ssl', 'wp-super-cache', 'w3-total-cache', 'litespeed-cache', 'imagify', 'shortpixel-image-optimiser', 'ewww-image-optimizer'];
     private const BACKUPS_KEPT = 3;
+    /**
+     * Hôtes d'où install-theme-package accepte un zip, sous-domaines compris. Par défaut ceux d'Envato, d'où MAW
+     * tire le lien ; AKYOS_UPDATES_PACKAGE_HOSTS (liste ou « a,b ») ou le filtre les remplacent. Liste vide : refus.
+     */
+    private const PACKAGE_HOSTS = ['envatousercontent.com', 'envato.com'];
 
     /**
      * @param array<string, mixed> $args
@@ -149,7 +154,7 @@ final class MaintenanceCommandService
         $before = self::health();
         $result = (new ChangeWordPressVersionAction())->run(['targetVersion' => $latest])->toArray();
         // Base mise à jour par une requête neuve : celle-ci a encore l'ancienne version du cœur en mémoire.
-        $database = wp_remote_get(admin_url('upgrade.php?step=1'), ['timeout' => 120, 'sslverify' => false]);
+        $database = wp_remote_get(admin_url('upgrade.php?step=1'), ['timeout' => 120, 'sslverify' => self::verifyLoopback()]);
         // Le cœur n'a pas de retour arrière automatique : l'état du site est rendu pour que l'appelant le constate.
         return $result + [
             'databaseUpgrade' => $database instanceof WP_Error ? $database->get_error_message() : 'HTTP ' . wp_remote_retrieve_response_code($database),
@@ -202,8 +207,11 @@ final class MaintenanceCommandService
      */
     private function installThemePackage(string $url, string $slug): array
     {
-        if (! str_starts_with($url, 'https://') || '' === $slug) {
+        if ('' === $slug) {
             return ['success' => false, 'message' => 'Lien https du zip et slug du thème requis.'];
+        }
+        if (! self::packageHostAllowed($url)) {
+            return ['success' => false, 'message' => sprintf('Zip refusé : lien https attendu, depuis un hôte autorisé (AKYOS_UPDATES_PACKAGE_HOSTS). Hôte reçu : « %s ».', (string) wp_parse_url($url, PHP_URL_HOST))];
         }
         $theme = wp_get_theme($slug);
         if (! $theme->exists()) {
@@ -215,6 +223,26 @@ final class MaintenanceCommandService
 
             return (string) wp_get_theme($slug)->get('Version');
         });
+    }
+
+    public static function packageHostAllowed(string $url): bool
+    {
+        $hosts = defined('AKYOS_UPDATES_PACKAGE_HOSTS') ? constant('AKYOS_UPDATES_PACKAGE_HOSTS') : self::PACKAGE_HOSTS;
+        $hosts = (array) apply_filters('akyos_updates_package_hosts', is_string($hosts) ? explode(',', $hosts) : (array) $hosts);
+        $parts = wp_parse_url($url);
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        // Identifiants ou « \ » avant le chemin : l'hôte lu ici ne serait pas forcément celui que joint cURL.
+        if ('https' !== ($parts['scheme'] ?? '') || '' === $host || isset($parts['user']) || str_contains((string) strtok($url, '?'), '\\')) {
+            return false;
+        }
+        foreach ($hosts as $allowed) {
+            $allowed = strtolower(trim((string) $allowed));
+            if ('' !== $allowed && ($host === $allowed || str_ends_with($host, '.' . $allowed))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -338,7 +366,7 @@ final class MaintenanceCommandService
         $response = wp_remote_get(add_query_arg('akyos_health', wp_generate_password(8, false), home_url('/')), [
             'timeout' => 30,
             'redirection' => 3,
-            'sslverify' => false,
+            'sslverify' => self::verifyLoopback(),
             'headers' => ['Cache-Control' => 'no-cache'],
         ]);
         if ($response instanceof WP_Error) {
@@ -366,10 +394,29 @@ final class MaintenanceCommandService
         return '.' === dirname($file) ? basename($file, '.php') : dirname($file);
     }
 
-    /** Dossier des sauvegardes, fermé au web (Apache : .htaccess ; nginx : nom imprévisible des fichiers). */
-    private static function backupDir(): string
+    /**
+     * Appels du site à lui-même : certificat vérifié. Un hébergement dont la boucle locale présente un certificat
+     * invalide (poste de développement) le dit par le filtre du cœur https_local_ssl_verify.
+     */
+    private static function verifyLoopback(): bool
     {
-        $dir = WP_CONTENT_DIR . '/akyos-backups';
+        return (bool) apply_filters('https_local_ssl_verify', true);
+    }
+
+    /**
+     * Dossier des sauvegardes. Bedrock : à la racine du projet, au-dessus de web/, donc jamais servi. Sinon dans
+     * wp-content, fermé au web (Apache : .htaccess ; nginx : nom imprévisible des fichiers).
+     */
+    public static function backupDir(): string
+    {
+        $inWeb = WP_CONTENT_DIR . '/akyos-backups';
+        $root = dirname(untrailingslashit(ABSPATH), 2);
+        // « @ » : hors Bedrock, ce dossier est souvent hors open_basedir (Plesk) et chaque test avertit.
+        $dir = @is_file($root . '/config/application.php') && @is_dir($root . '/web') && @is_writable($root) ? $root . '/akyos-backups' : $inWeb;
+        // Sauvegardes d'avant ce changement : elles suivent, pour ne pas rester sous web/.
+        if ($dir !== $inWeb && is_dir($inWeb) && ! is_dir($dir)) {
+            @rename($inWeb, $dir);
+        }
         if (! is_dir($dir)) {
             wp_mkdir_p($dir);
             file_put_contents($dir . '/.htaccess', "Require all denied\nDeny from all\n");
