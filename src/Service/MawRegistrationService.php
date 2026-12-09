@@ -4,6 +4,9 @@ namespace AkyosUpdates\Service;
 
 final class MawRegistrationService
 {
+    /** Seule adresse de MAW écrite dans le plugin : la liaison et le widget du tableau de bord en partent. */
+    public const DEFAULT_URL = 'https://maw.akyos.com';
+
     public function __construct(private LinkSettingsService $link)
     {
     }
@@ -102,7 +105,7 @@ final class MawRegistrationService
      */
     private function resolveRegisterUrl(): string
     {
-        $url = rtrim($this->resolveMawBaseUrl(), '/') . '/api/akyos-updates/link';
+        $url = rtrim(self::baseUrl(), '/') . '/api/akyos-updates/link';
 
         // Compat : le filtre historique peut surcharger l'URL complète.
         return (string) apply_filters('akyos_updates_maw_register_url', $url);
@@ -112,9 +115,9 @@ final class MawRegistrationService
      * URL de base de l'outil MAW. Priorité :
      *  1. constante AKYOS_UPDATES_MAW_URL (wp-config.php) ;
      *  2. filtre akyos_updates_maw_url ;
-     *  3. valeur par défaut (dev local).
+     *  3. DEFAULT_URL.
      */
-    private function resolveMawBaseUrl(): string
+    public static function baseUrl(): string
     {
         if (defined('AKYOS_UPDATES_MAW_URL')) {
             $constant = trim((string) constant('AKYOS_UPDATES_MAW_URL'));
@@ -123,6 +126,6 @@ final class MawRegistrationService
             }
         }
 
-        return (string) apply_filters('akyos_updates_maw_url', 'https://maw.akyos.com');
+        return (string) apply_filters('akyos_updates_maw_url', self::DEFAULT_URL);
     }
 }

@@ -65,8 +65,11 @@ final class CreateAdminLiteUserAction implements ActionInterface
 
         $users = BrandaService::getUsersWithAdminLiteRole();
 
-        // returnCredentials : MAW range l'accès dans les identifiants du projet (chiffré) ; jamais pour l'admin.
-        $credentials = ($payload['returnCredentials'] ?? false) === true ? ['login' => $login, 'password' => $password] : [];
+        // returnCredentials : MAW range l'accès dans les identifiants du projet (chiffré). Il le demande par WP-CLI
+        // (project_hosting admin-lite) : jamais rendu par l'API REST, où la clé du site suffirait à l'obtenir.
+        $credentials = ($payload['returnCredentials'] ?? false) === true && defined('WP_CLI') && constant('WP_CLI')
+            ? ['login' => $login, 'password' => $password]
+            : [];
 
         return ActionResult::success(sprintf('Utilisateur %s créé (rôle admin lite). Identifiant : %s', $email, $login), $credentials + [
             'hasAdminLiteUser' => true,

@@ -18,6 +18,7 @@ final class GithubUpdater
         add_filter('pre_set_site_transient_update_plugins', [$this, 'modifyTransient']);
         add_filter('plugins_api', [$this, 'pluginInfo'], 10, 3);
         add_filter('upgrader_post_install', [$this, 'afterInstall'], 10, 3);
+        add_filter('http_request_args', [GithubReleaseService::class, 'authorizeDownload'], 10, 2);
         add_action('in_plugin_update_message-' . $this->basename, [$this, 'renderBedrockUpdateMessage']);
     }
 

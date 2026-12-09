@@ -3,6 +3,7 @@
 namespace AkyosUpdates\Plugin;
 
 use AkyosUpdates\Service\LinkSettingsService;
+use AkyosUpdates\Service\MawRegistrationService;
 
 /**
  * Widget « Support Akyos » du tableau de bord WordPress, affichant la consommation
@@ -76,7 +77,7 @@ final class RgpdDashboardWidget
 
         $url = (string) apply_filters(
             'akyos_updates_maw_maintenance_url',
-            'https://mon-agence-web.io/api/akyos-updates/maintenance'
+            rtrim(MawRegistrationService::baseUrl(), '/') . '/api/akyos-updates/maintenance'
         );
 
         $response = wp_remote_get($url, [

@@ -137,7 +137,7 @@ final class AdminPage
         ];
 
         $devServer = 'http://127.0.0.1:5173';
-        $isDev = $this->isViteServerRunning($devServer);
+        $isDev = self::isDevEnvironment() && $this->isViteServerRunning($devServer);
 
         if ($isDev) {
             $this->reactRefreshPreambleBase = $devServer;
@@ -162,6 +162,15 @@ final class AdminPage
         wp_add_inline_script('akyos-updates-admin', 'window.AKYOS_UPDATES_BOOTSTRAP = ' . wp_json_encode($bootstrap) . ';', 'before');
         wp_enqueue_script('akyos-updates-admin');
         add_filter('script_loader_tag', [$this, 'forceModuleScriptTag'], 10, 3);
+    }
+
+    /**
+     * Le serveur Vite n'est cherché qu'en développement : en production, cette sonde ajoutait une requête à chaque
+     * écran et laissait un service local du serveur fournir le JavaScript de l'administration.
+     */
+    public static function isDevEnvironment(): bool
+    {
+        return (defined('AKYOS_UPDATES_DEV') && constant('AKYOS_UPDATES_DEV')) || 'local' === wp_get_environment_type();
     }
 
     private function isViteServerRunning(string $devServer): bool

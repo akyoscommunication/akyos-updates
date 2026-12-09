@@ -73,17 +73,26 @@ final class GithubReleaseService
     public static function getZipballUrl(): string
     {
         $release = self::getLatestRelease();
-        if ($release === null || ($release['zipballUrl'] ?? '') === '') {
-            return '';
-        }
 
-        $url = $release['zipballUrl'];
+        return null === $release ? '' : (string) ($release['zipballUrl'] ?? '');
+    }
+
+    /**
+     * Filtre http_request_args : le jeton GitHub (dépôt privé) part en en-tête pour le téléchargement du zip, jamais
+     * dans l'URL, qui est gardée dans le transient update_plugins et écrite dans les journaux.
+     *
+     * @param array<string, mixed> $args
+     *
+     * @return array<string, mixed>
+     */
+    public static function authorizeDownload(array $args, string $url): array
+    {
         $token = self::resolveToken();
-        if ($token !== '') {
-            $url = add_query_arg('access_token', $token, $url);
+        if ($token !== '' && str_starts_with($url, 'https://api.github.com/repos/' . self::resolveRepo() . '/zipball')) {
+            $args['headers'] = ['Authorization' => 'Bearer ' . $token] + (array) ($args['headers'] ?? []);
         }
 
-        return $url;
+        return $args;
     }
 
     public static function isBedrockInstall(): bool
