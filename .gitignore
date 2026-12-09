@@ -1,2 +1,4 @@
 assets/admin/node_modules
 vendor/
+# Copie embarquée de tarteaucitron (npm tarteaucitronjs, version dans son package.json) : servie aux visiteurs, donc suivie.
+!assets/rgpd/vendor/

@@ -140,8 +140,11 @@ final class RgpdSettingsService
             /** Tags tarteaucitron configurés dynamiquement (cf. TarteaucitronTagService). */
             'tac_tags' => [],
 
-            /** Charger tarteaucitron depuis jsDelivr (@1 = dernière 1.x). */
-            'tac_use_cdn' => true,
+            /**
+             * false : copie embarquée (assets/rgpd/vendor/tarteaucitronjs), défaut des nouvelles installations.
+             * true : jsDelivr (@1 = dernière 1.x), gardé par les sites installés avant ce choix.
+             */
+            'tac_use_cdn' => false,
 
             /** Couleurs bannière / panneau cookies (front). */
             'theme_primary' => '#0052FF',
@@ -530,7 +533,8 @@ final class RgpdSettingsService
         $out['youtube'] = ! empty($input['youtube']);
         $out['hide_cookie_button'] = ! empty($input['hide_cookie_button']);
         $out['hide_banner'] = ! empty($input['hide_banner']);
-        $out['tac_use_cdn'] = ! array_key_exists('tac_use_cdn', $input) || ! empty($input['tac_use_cdn']);
+        // Réglages déjà enregistrés sans ce choix : installés du temps du CDN, ils y restent. Rien d'enregistré : copie embarquée.
+        $out['tac_use_cdn'] = array_key_exists('tac_use_cdn', $input) ? ! empty($input['tac_use_cdn']) : [] !== $input;
         $out['page_mentions_id'] = isset($input['page_mentions_id']) ? max(0, (int) $input['page_mentions_id']) : 0;
         $out['page_privacy_id'] = isset($input['page_privacy_id']) ? max(0, (int) $input['page_privacy_id']) : 0;
         $out['page_cookies_id'] = isset($input['page_cookies_id']) ? max(0, (int) $input['page_cookies_id']) : 0;
