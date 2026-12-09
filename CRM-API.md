@@ -22,6 +22,27 @@ Si cette constante est définie, elle **prime** sur la clé stockée en base.
 
 HTTPS obligatoire en production.
 
+### Durcissement (facultatif, `wp-config.php`)
+
+```php
+// Seules ces adresses peuvent appeler crm/* (les autres reçoivent 403). Absente ou vide : pas de restriction.
+define('AKYOS_UPDATES_MAW_IPS', '203.0.113.10');
+// Hôtes d'où install-theme-package accepte un zip (sous-domaines compris). Défaut : ceux d'Envato. Vide : refus.
+define('AKYOS_UPDATES_PACKAGE_HOSTS', 'envatousercontent.com,envato.com');
+```
+
+Filtres équivalents : `akyos_updates_maw_ips`, `akyos_updates_package_hosts`. Derrière un proxy (Cloudflare…),
+`REMOTE_ADDR` est celle du proxy : rendre l'adresse d'origine par le filtre `akyos_updates_remote_ip`.
+
+La clé entière ne sort jamais du site : ni dans les réponses `crm/*` (seulement `api_key_preview`), ni dans le
+HTML des écrans du plugin. Un administrateur la lit par **Réglages → Connexion MAW → Afficher** ou **Copier**.
+
+### Journal des accès
+
+Chaque appel `crm/*` (méthode, route, adresse, code HTTP) et chaque connexion par lien sont écrits dans le journal
+d'erreurs PHP, préfixe `[akyos-updates]`. Les accès acceptés sont aussi gardés en base, les 300 derniers :
+`wp option get akyos_updates_access_log --format=json`. Ni la clé ni le jeton de connexion n'y figurent.
+
 ## Authentification
 
 Envoyer la clé via l’un des headers :
@@ -112,8 +133,8 @@ Le lien utilise l’URL de connexion réelle (Defender Mask Login si actif). Con
 Utilisés par le diagnostic de la fiche projet MAW (et son MCP). Jamais d’écriture.
 
 - `GET /crm/logs?lines=100` — fin de `debug.log` / `error_log` (500 lignes max).
-- `GET /crm/file?path=web/app/themes/…` — fichier relatif à la racine du site (Bedrock ou WordPress), 64 Ko max ; `wp-config.php`, `.env`, clés et dumps SQL refusés (403).
-- `POST /crm/query` `{"sql":"SELECT …"}` — une seule instruction SELECT / SHOW / DESCRIBE / EXPLAIN, `LIMIT 200` ajouté ; colonnes et options sensibles (pass, token, secret, licence…) masquées.
+- `GET /crm/file?path=web/app/themes/…` — fichier relatif à la racine du site (Bedrock ou WordPress), 64 Ko max. Refusés (403) : tout nom commençant par `wp-config`, `.env*`, le dossier `.git`, `config/local.php`, `auth.json`, `wp-defender-secrets.php`, clés et certificats, exports SQL, archives et copies (`.zip`, `.gz`, `.bak`, `.old`…).
+- `POST /crm/query` `{"sql":"SELECT …"}` — une seule instruction SELECT / SHOW / DESCRIBE / EXPLAIN, `LIMIT 200` ajouté. Refusés (400) : les commentaires SQL, tout `INTO`, et les requêtes qui nomment `user_pass`, `user_activation_key`, `session_tokens` ou `akyos_updates_link`. Masqués (`•••`) : colonnes, options et métas sensibles (pass, token, secret, licence…), empreintes de mot de passe et secrets du site où qu'ils sortent. Une ligne de `wp_options` ou `wp_usermeta` lue sans `option_name` / `meta_key` est masquée d'après sa valeur : **sélectionner aussi le nom** pour lire une option ordinaire.
 
 ### Mise à jour pilotée (1.4.1)
 
@@ -122,10 +143,10 @@ Utilisés par le diagnostic de la fiche projet MAW (et son MCP). Jamais d’écr
 | Commande | args | Effet |
 |----------|------|-------|
 | `updates` | — | cœur, extensions, thèmes (version → disponible), traductions en attente |
-| `backup` | — | export SQL gzip de la base dans `wp-content/akyos-backups/` (fermé au web, 3 gardés) |
+| `backup` | — | export SQL gzip de la base, 3 gardés. Bedrock : `akyos-backups/` à la racine du projet, au-dessus de `web/` ; sinon `wp-content/akyos-backups/` (fermé au web) |
 | `update-core` | — | dernière version, puis base par `upgrade.php?step=1` (requête neuve) ; pas de retour arrière |
 | `update-plugin` / `update-theme` | `slug` | un élément, **retour arrière automatique** si l'accueil casse (500 / erreur PHP) |
-| `install-theme-package` | `slug`, `url` (https) | zip (thème premium Envato) par-dessus le thème installé, même garde-fou |
+| `install-theme-package` | `slug`, `url` (https, hôte autorisé : voir Durcissement) | zip (thème premium Envato) par-dessus le thème installé, même garde-fou |
 | `update-translations` | — | traductions en attente |
 | `activate` / `deactivate` | `slug` | jamais akyos-updates |
 | `delete-redundant` | `slug` | doublons de la stack WPMU seulement (skill wp-maj) |
@@ -187,9 +208,9 @@ Lors de **Enregistrer et lier**, le plugin appelle :
 
 Configuration de l’URL MAW (par ordre de priorité) :
 
-1. Constante `AKYOS_UPDATES_MAW_URL` dans `wp-config.php` (URL de base, ex. `https://app.mon-agence-web.io`)
+1. Constante `AKYOS_UPDATES_MAW_URL` dans `wp-config.php` (URL de base)
 2. Filtre `akyos_updates_maw_url` (URL de base)
-3. Valeur par défaut (`http://maw.wip` en dev)
+3. Valeur par défaut : `https://maw.akyos.com` (`MawRegistrationService::DEFAULT_URL`, seule adresse écrite dans le plugin ; le widget forfait en part aussi)
 
 Filtres WordPress :
 
@@ -218,5 +239,7 @@ wp akyos-updates link <clé-de-liaison> --maw-url=https://maw.akyos.com
 | Code | HTTP | Cause |
 |------|------|--------|
 | `akyos_updates_unauthorized` | 401 | Clé absente ou invalide |
+| `akyos_updates_forbidden_ip` | 403 | Adresse hors de `AKYOS_UPDATES_MAW_IPS` |
+| `akyos_updates_forbidden` | 400 / 403 | Diagnostic : requête refusée (commentaire SQL, `INTO`, colonne ou option secrète) ou fichier de secrets |
 | `akyos_updates_rate_limited` | 429 | Trop d’appels récents |
 | `akyos_updates_no_report` | 404 | GET sans rapport stocké |
