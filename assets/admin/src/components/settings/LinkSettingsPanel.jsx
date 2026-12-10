@@ -16,7 +16,7 @@ export function LinkSettingsPanel({ addToast }) {
 					Lie ce site à l&apos;outil MAW pour remonter les statuts, déclencher les maintenances à distance et ouvrir le
 					back-office automatiquement.
 				</p>
-				{form.linked ? (
+				{link.form.linked ? (
 					<p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
 						<span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
 						Site lié à MAW
