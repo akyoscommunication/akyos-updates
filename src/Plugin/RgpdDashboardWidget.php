@@ -45,19 +45,15 @@ final class RgpdDashboardWidget
             }
         }
         ?>
-        <?php if ($link['linked']) : ?>
+        <?php if ($remainingHours !== null) : ?>
         <div class="plan">
             <h3>Consommation de votre forfait de maintenance</h3>
-            <?php if ($remainingHours !== null) : ?>
-                <div class="progress">
-                    <div class="progress-bar progress-bar-<?php echo esc_attr($status); ?>" role="progressbar"
-                         aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" style="width:100%">
-                        <?php echo esc_html($remainingTime); ?> restante(s)
-                    </div>
+            <div class="progress">
+                <div class="progress-bar progress-bar-<?php echo esc_attr($status); ?>" role="progressbar"
+                     aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" style="width:100%">
+                    <?php echo esc_html($remainingTime); ?> restante(s)
                 </div>
-            <?php else : ?>
-                <em>Le suivi du forfait est momentanément indisponible.</em>
-            <?php endif; ?>
+            </div>
         </div>
         <?php endif; ?>
         <div class="footer">
