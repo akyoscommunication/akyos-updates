@@ -45,9 +45,10 @@ final class RgpdDashboardWidget
             }
         }
         ?>
+        <?php if ($link['linked']) : ?>
         <div class="plan">
             <h3>Consommation de votre forfait de maintenance</h3>
-            <?php if ($link['linked'] && $remainingHours !== null) : ?>
+            <?php if ($remainingHours !== null) : ?>
                 <div class="progress">
                     <div class="progress-bar progress-bar-<?php echo esc_attr($status); ?>" role="progressbar"
                          aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" style="width:100%">
@@ -55,9 +56,10 @@ final class RgpdDashboardWidget
                     </div>
                 </div>
             <?php else : ?>
-                <b><em>Liez ce site à MAW depuis Akyos Updates (Réglages → Connexion MAW) pour afficher le suivi forfait.</em></b>
+                <em>Le suivi du forfait est momentanément indisponible.</em>
             <?php endif; ?>
         </div>
+        <?php endif; ?>
         <div class="footer">
             <p>Si vous avez un problème, besoin d'aide ou pour toute autre demande, vous pouvez utiliser notre
                 <a href="https://support.akyos.com" target="_blank" rel="noopener">formulaire de support</a>,
